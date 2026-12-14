@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · MediStock{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">OVERVIEW</p><h1>Good {{ "morning" if now().hour < 12 else ("afternoon" if now().hour < 18 else "evening") }}, {{ current_user.username }} <span class="wave">✦</span></h1><p class="muted">Here’s what’s happening with your pharmacy today.</p></div><a class="btn btn-primary" href="{{ url_for('sale_new') }}"><i class="bi bi-plus-lg me-2"></i>New sale</a></div>
+<div class="stats-grid">
+  <div class="stat-card"><div class="stat-top"><span>Total medicines</span><span class="stat-icon blue"><i class="bi bi-capsule"></i></span></div><strong>{{ counts.medicine_count }}</strong><small>Products in your catalogue</small></div>
+  <div class="stat-card"><div class="stat-top"><span>Available units</span><span class="stat-icon teal"><i class="bi bi-box-seam"></i></span></div><strong>{{ counts.stock_count }}</strong><small>Across all medicines</small></div>
+  <a class="stat-card stat-card-link" href="{{ url_for('medicines', status='low') }}"><div class="stat-top"><span>Low stock</span><span class="stat-icon amber"><i class="bi bi-exclamation-triangle"></i></span></div><strong>{{ counts.low_stock_count }}</strong><small>At or below reorder level</small></a>
+  <a class="stat-card stat-card-link" href="{{ url_for('medicines', status='expired') }}"><div class="stat-top"><span>Expired medicines</span><span class="stat-icon red"><i class="bi bi-calendar-x"></i></span></div><strong>{{ counts.expired_count }}</strong><small>{{ counts.expiring_count }} expiring in 30 days</small></a>
+</div>
+<div class="dashboard-grid">
+  <section class="panel chart-panel"><div class="panel-heading"><div><h2>Sales overview</h2><p>Revenue trend over recent months</p></div><span class="period-pill"><i class="bi bi-graph-up-arrow me-1"></i>6 months</span></div><div class="chart-wrap"><canvas id="salesChart" aria-label="Sales revenue chart"></canvas></div></section>
+  <section class="panel today-panel"><div class="panel-heading"><div><h2>Today’s sales</h2><p>Revenue collected today</p></div><span class="stat-icon teal"><i class="bi bi-currency-dollar"></i></span></div><div class="today-total">${{ "%.2f"|format(today_sales|float) }}</div><a href="{{ url_for('reports', period='daily') }}" class="text-link">View daily report <i class="bi bi-arrow-up-right"></i></a><div class="today-decoration"><i class="bi bi-activity"></i></div></section>
+</div>
+<div class="dashboard-grid lower-grid">
+  <section class="panel"><div class="panel-heading"><div><h2>Inventory alerts</h2><p>Items that may need your attention</p></div><a class="text-link" href="{{ url_for('medicines', status='alerts') }}">View all <i class="bi bi-arrow-right"></i></a></div>
+    {% if alerts %}<div class="table-responsive"><table class="table align-middle"><thead><tr><th>Medicine / batch</th><th>Stock</th><th>Expiry</th><th>Status</th></tr></thead><tbody>{% for med in alerts %}<tr><td><div class="medicine-name">{{ med.name }}</div><small class="text-muted">{{ med.sku }} · Batch {{ med.batch_number or '—' }}</small></td><td>{{ med.quantity }} <small class="text-muted">units</small></td><td>{{ med.expiry_date.strftime('%b %d, %Y') if med.expiry_date else '—' }}</td><td>{% if med.is_expired %}<span class="badge-soft badge-red">Expired</span>{% elif med.is_low_stock %}<span class="badge-soft badge-amber">Low stock</span>{% else %}<span class="badge-soft badge-blue">Expiring soon</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty-state"><i class="bi bi-check2-circle"></i><p>All clear. No stock or expiry alerts.</p></div>{% endif %}
+  </section>
+  <section class="panel"><div class="panel-heading"><div><h2>Recent sales</h2><p>Your latest transactions</p></div><a class="text-link" href="{{ url_for('sales') }}">View all <i class="bi bi-arrow-right"></i></a></div>
+    {% if recent_sales %}<div class="recent-list">{% for sale in recent_sales %}<a class="recent-row" href="{{ url_for('invoice', sale_id=sale.id) }}"><span class="recent-icon"><i class="bi bi-receipt"></i></span><span class="recent-main"><strong>{{ sale.invoice_number }}</strong><small>{{ sale.sold_at.strftime('%b %d, %I:%M %p') }}</small></span><strong class="recent-amount">${{ "%.2f"|format(sale.total|float) }}</strong></a>{% endfor %}</div>{% else %}<div class="empty-state"><i class="bi bi-receipt"></i><p>No sales recorded yet.</p><a href="{{ url_for('sale_new') }}" class="text-link">Record a sale</a></div>{% endif %}
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script>window.mediStockChart = { labels: {{ month_labels|tojson }}, values: {{ month_values|tojson }} };</script>{% endblock %}

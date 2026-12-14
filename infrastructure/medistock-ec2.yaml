@@ -1,0 +1,228 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: MediStock EC2 application, DynamoDB single table, least-privilege instance role, and SNS email alerts.
+
+Parameters:
+  ArtifactBucket:
+    Type: String
+    Description: Existing S3 bucket containing the MediStock application ZIP.
+  ArtifactKey:
+    Type: String
+    Default: medistock.zip
+    Description: Object key of the application ZIP in ArtifactBucket.
+  NotificationEmail:
+    Type: String
+    Description: Email address to subscribe to low-stock notifications.
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+    Description: VPC for the application instance.
+  SubnetId:
+    Type: AWS::EC2::Subnet::Id
+    Description: Public subnet with an internet route; Session Manager is used instead of SSH.
+  AllowedHttpCidr:
+    Type: String
+    Default: 127.0.0.1/32
+    Description: CIDR allowed to reach the HTTP listener. Use a trusted address range and add HTTPS before production.
+  InstanceType:
+    Type: String
+    Default: t3.micro
+    AllowedValues:
+      - t3.micro
+      - t3.small
+      - t3.medium
+
+Resources:
+  MediStockTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: MediStock
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+        - AttributeName: GSI1PK
+          AttributeType: S
+        - AttributeName: GSI1SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: GSI1
+          KeySchema:
+            - AttributeName: GSI1PK
+              KeyType: HASH
+            - AttributeName: GSI1SK
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
+
+  LowStockTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: MediStock low-stock notifications
+      TopicName: MediStock-LowStock
+
+  LowStockEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      Protocol: email
+      Endpoint: !Ref NotificationEmail
+      TopicArn: !Ref LowStockTopic
+
+  MediStockRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: MediStockDataAndNotifications
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:DescribeTable
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                  - dynamodb:Query
+                  - dynamodb:TransactWriteItems
+                Resource:
+                  - !GetAtt MediStockTable.Arn
+                  - !Sub "${MediStockTable.Arn}/index/*"
+              - Effect: Allow
+                Action:
+                  - sns:Publish
+                Resource: !Ref LowStockTopic
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${ArtifactBucket}/${ArtifactKey}"
+
+  MediStockInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref MediStockRole
+
+  MediStockSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: HTTP access to MediStock; administration uses Systems Manager.
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: !Ref AllowedHttpCidr
+      SecurityGroupEgress:
+        - IpProtocol: -1
+          CidrIp: 0.0.0.0/0
+
+  MediStockInstance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Sub "{{resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64}}"
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref MediStockInstanceProfile
+      MetadataOptions:
+        HttpEndpoint: enabled
+        HttpTokens: required
+        HttpPutResponseHopLimit: 1
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: 16
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+      NetworkInterfaces:
+        - AssociatePublicIpAddress: true
+          DeviceIndex: "0"
+          SubnetId: !Ref SubnetId
+          GroupSet:
+            - !GetAtt MediStockSecurityGroup.GroupId
+      Tags:
+        - Key: Name
+          Value: MediStock
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euo pipefail
+          dnf install -y python3.12 python3.12-pip nginx unzip awscli
+          export AWS_DEFAULT_REGION=${AWS::Region}
+          mkdir -p /opt/medistock
+          cd /opt/medistock
+          aws s3 cp s3://${ArtifactBucket}/${ArtifactKey} /tmp/medistock.zip
+          unzip -o /tmp/medistock.zip -d /opt/medistock
+          python3.12 -m venv /opt/medistock/.venv
+          /opt/medistock/.venv/bin/pip install --no-cache-dir -r /opt/medistock/requirements.txt
+          rm -f /etc/nginx/conf.d/default.conf
+          SECRET_KEY=$(openssl rand -hex 32)
+          cat > /opt/medistock/.env <<EOF
+          SECRET_KEY=$SECRET_KEY
+          SESSION_COOKIE_SECURE=false
+          AWS_REGION=${AWS::Region}
+          DYNAMODB_TABLE=${MediStockTable}
+          SNS_TOPIC_ARN=${LowStockTopic}
+          EOF
+          chmod 600 /opt/medistock/.env
+          chown -R ec2-user:ec2-user /opt/medistock
+          cat > /etc/systemd/system/medistock.service <<'EOF'
+          [Unit]
+          Description=MediStock Flask application
+          After=network-online.target
+          Wants=network-online.target
+          [Service]
+          User=ec2-user
+          Group=ec2-user
+          WorkingDirectory=/opt/medistock
+          EnvironmentFile=/opt/medistock/.env
+          ExecStart=/opt/medistock/.venv/bin/gunicorn --workers 2 --bind 127.0.0.1:8000 aws_app:app
+          Restart=on-failure
+          [Install]
+          WantedBy=multi-user.target
+          EOF
+          cat > /etc/nginx/conf.d/medistock.conf <<'EOF'
+          server {
+              listen 80 default_server;
+              server_name _;
+              client_max_body_size 2m;
+              location / {
+                  proxy_pass http://127.0.0.1:8000;
+                  proxy_set_header Host $host;
+                  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                  proxy_set_header X-Forwarded-Proto $scheme;
+              }
+          }
+          EOF
+          systemctl daemon-reload
+          systemctl enable --now medistock nginx
+
+Outputs:
+  ApplicationUrl:
+    Description: Configure HTTPS before using this address with production credentials.
+    Value: !Sub "http://${MediStockInstance.PublicDnsName}"
+  InstanceId:
+    Description: Use AWS Systems Manager Session Manager to administer the instance.
+    Value: !Ref MediStockInstance
+  DynamoDBTableName:
+    Value: !Ref MediStockTable
+  SnsTopicArn:
+    Value: !Ref LowStockTopic

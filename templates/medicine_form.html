@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit' if medicine.id else 'Add' }} medicine · MediStock{% endblock %}
+{% block content %}
+<div class="page-heading"><div><p class="eyebrow">INVENTORY</p><h1>{{ 'Edit medicine' if medicine.id else 'Add medicine' }}</h1><p class="muted">Keep your catalogue details accurate and up to date.</p></div><a class="btn btn-light" href="{{ url_for('medicines') }}"><i class="bi bi-arrow-left me-2"></i>Back to medicines</a></div>
+{% if not categories %}<div class="alert alert-warning">Create at least one category before adding a medicine. <a href="{{ url_for('categories') }}">Manage categories</a>.</div>{% endif %}
+<form method="post" class="panel form-panel"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <h2 class="form-section-title">Product details</h2><div class="row g-3">
+    <div class="col-md-6"><label class="form-label">Medicine name *</label><input class="form-control" name="name" required value="{{ medicine.name or '' }}" placeholder="e.g. Paracetamol 500mg"></div>
+    <div class="col-md-6"><label class="form-label">SKU / product code *</label><input class="form-control" name="sku" required value="{{ medicine.sku or '' }}" placeholder="e.g. MED-001"></div>
+    <div class="col-md-6"><label class="form-label">Batch number</label><input class="form-control" name="batch_number" value="{{ medicine.batch_number or '' }}" placeholder="Optional manufacturer batch / lot"></div>
+    <div class="col-md-6"><label class="form-label">Category *</label><select class="form-select" name="category_id" required><option value="">Choose category</option>{% for category in categories %}<option value="{{ category.id }}" {% if medicine.category_id==category.id %}selected{% endif %}>{{ category.name }}</option>{% endfor %}</select></div>
+    <div class="col-md-6"><label class="form-label">Supplier</label><select class="form-select" name="supplier_id"><option value="">No supplier assigned</option>{% for supplier in suppliers %}<option value="{{ supplier.id }}" {% if medicine.supplier_id==supplier.id %}selected{% endif %}>{{ supplier.name }}</option>{% endfor %}</select></div>
+    <div class="col-12"><label class="form-label">Description</label><input class="form-control" name="description" value="{{ medicine.description or '' }}" placeholder="Optional notes"></div>
+  </div>
+  <hr class="form-divider"><h2 class="form-section-title">Stock & pricing</h2><div class="row g-3">
+    <div class="col-sm-6 col-lg-3"><label class="form-label">Quantity in stock *</label><input class="form-control" type="number" min="0" name="quantity" required value="{{ medicine.quantity if medicine.id else 0 }}"></div>
+    <div class="col-sm-6 col-lg-3"><label class="form-label">Low stock threshold *</label><input class="form-control" type="number" min="0" name="reorder_level" required value="{{ medicine.reorder_level if medicine.id else 10 }}"></div>
+    <div class="col-sm-6 col-lg-3"><label class="form-label">Cost price *</label><div class="input-group"><span class="input-group-text">$</span><input class="form-control" type="number" min="0" step="0.01" name="cost_price" required value="{{ medicine.cost_price or '0.00' }}"></div></div>
+    <div class="col-sm-6 col-lg-3"><label class="form-label">Selling price *</label><div class="input-group"><span class="input-group-text">$</span><input class="form-control" type="number" min="0" step="0.01" name="selling_price" required value="{{ medicine.selling_price or '0.00' }}"></div></div>
+    <div class="col-sm-6 col-lg-3"><label class="form-label">Expiry date</label><input class="form-control" type="date" name="expiry_date" value="{{ medicine.expiry_date.isoformat() if medicine.expiry_date else '' }}"></div>
+  </div><div class="form-actions"><a class="btn btn-light" href="{{ url_for('medicines') }}">Cancel</a><button class="btn btn-primary" {% if not categories %}disabled{% endif %}><i class="bi bi-check2 me-2"></i>{{ 'Save changes' if medicine.id else 'Add medicine' }}</button></div>
+</form>
+{% endblock %}

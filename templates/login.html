@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Sign in · MediStock{% endblock %}
+{% block auth_content %}
+<section class="login-card">
+  <a class="brand login-brand" href="#"><span class="brand-mark"><i class="bi bi-heart-pulse-fill"></i></span><span>Medi<span>Stock</span></span></a>
+  <div class="login-icon"><i class="bi bi-person-lock"></i></div>
+  <p class="eyebrow">WELCOME BACK</p><h1>Sign in to your workspace</h1><p class="muted">Manage your pharmacy inventory with confidence.</p>
+  <form method="post" class="mt-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label class="form-label" for="username">Username</label><div class="input-group mb-3"><span class="input-group-text"><i class="bi bi-person"></i></span><input id="username" class="form-control" name="username" autocomplete="username" required autofocus></div>
+    <label class="form-label" for="password">Password</label><div class="input-group mb-4"><span class="input-group-text"><i class="bi bi-lock"></i></span><input id="password" class="form-control" type="password" name="password" autocomplete="current-password" required></div>
+    <button class="btn btn-primary w-100 btn-lg">Sign in <i class="bi bi-arrow-right ms-2"></i></button>
+  </form>
+  <div class="login-foot"><i class="bi bi-shield-lock"></i> Secure administrator access</div>
+</section>
+{% endblock %}
