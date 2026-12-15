@@ -23,6 +23,7 @@ Requirements: Python 3.10+ and VS Code. MySQL is optional; the local app default
 
    ```powershell
    flask --app app init-db
+   python seed_data.py   # Optional: populate 12 categories, 10 suppliers, 500 medicines, purchases, and sales
    flask --app app run
    ```
 
